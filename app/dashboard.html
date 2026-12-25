@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrossBorder · 订单工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:4vw;background:#f3f6f8;color:#142c40;font:15px/1.6 system-ui,sans-serif}
+header,section,form{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between}a{color:#06786c}article{background:white;border:1px solid #dce5eb;padding:22px;border-radius:15px;flex:1;min-width:190px;margin-bottom:16px}article:first-child{background:#123448;color:white}strong{display:block;font-size:30px}h2{font-size:18px;margin:0 0 16px}form{align-items:end}label{flex:1;min-width:120px}input,select,button{display:block;font:inherit;padding:9px;border:1px solid #cedce2;border-radius:7px;width:100%;margin-top:5px}button{background:#007569;color:white;cursor:pointer;width:auto;padding-inline:20px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}td,th{padding:12px;border-bottom:1px solid #edf1f3}td:nth-child(2){white-space:normal;overflow-wrap:anywhere}p{color:#07685c}article.list{overflow:auto}small{color:#526577}
+</style>
+<header><b>◈　CrossBorder</b><a href="/docs">API 文档 ↗</a></header>
+<h1>订单工作台</h1>
+<section><article>已收款 · USD<strong id="sales">—</strong></article><article>待付款订单<strong id="pending">—</strong></article><article>在售商品<strong id="count">—</strong></article></section>
+<article><h2>新增商品</h2><form id="product"><label>商品名称<input name="title" required maxlength="255" placeholder="Wireless Earbuds"></label><label>单价（美元）<input name="price" type="number" required min=".01" max="999999" step=".01" placeholder="29.90"></label><button>保存商品</button></form></article>
+<article><h2>创建订单</h2><form id="order"><label>选择商品<select name="item" required></select></label><label>数量<input name="qty" type="number" min="1" value="1" required></label><button>提交订单</button></form></article>
+<p role="status" id="msg"></p>
+<article class="list"><h2>最近订单</h2><table><thead><tr><th>编号</th><th>商品</th><th>数量</th><th>金额</th><th>状态</th></tr></thead><tbody id="rows"></tbody></table><small id="empty">还没有订单。先保存一件商品，再提交订单。</small></article>
+<script>
+const el=id=>document.getElementById(id), usd=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+async function api(path,data){
+ const r=await fetch('/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+ if(!r.ok)throw Error(r.status===422?'请检查名称、单价和数量':'请求失败，请检查服务状态');
+ return r.json()
+}
+async function load(){
+ const [products,orders]=await Promise.all([api('products'),api('orders')]);
+ const names=new Map(products.map(p=>[p.id,p.name]));
+ el('count').textContent=products.length;
+ el('pending').textContent=orders.filter(o=>o.status==='pending').length;
+ el('sales').textContent=usd(orders.reduce((sum,o)=>sum+(o.status==='paid'?o.total_amount:0),0));
+ el('order').elements.item.replaceChildren(...products.sort((a,b)=>b.id-a.id).map(p=>new Option(p.name+' · '+usd(p.price),p.id)));
+ el('rows').replaceChildren();el('empty').hidden=!!orders.length;
+ for(const o of orders.sort((a,b)=>b.id-a.id).slice(0,20)){
+  const row=el('rows').insertRow();
+  for(const value of ['#'+o.id,names.get(o.product_id),o.quantity,usd(o.total_amount),o.status==='paid'?'已付款':'待付款'])row.insertCell().textContent=value
+ }
+}
+function bind(id,path,body){
+ el(id).onsubmit=async e=>{
+  e.preventDefault();const form=e.target,button=form.querySelector('button');button.disabled=true;
+  try{await api(path,body(form.elements));form.reset();el('msg').textContent=id==='order'?'订单已创建，等待付款':'商品已保存，可以下单';
+   try{await load()}catch{el('msg').textContent+='。列表刷新失败，请刷新页面'}
+  }catch(err){el('msg').textContent=err.message}finally{button.disabled=false}
+ }
+}
+bind('product','products',f=>({name:f.title.value.trim(),price:+f.price.value}));
+bind('order','orders',f=>({product_id:+f.item.value,quantity:+f.qty.value}));
+load().catch(err=>el('msg').textContent=err.message)
+</script></html>
