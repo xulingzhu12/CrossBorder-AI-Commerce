@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, status, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.assistant import Prompt, generate
 from app.database import SessionLocal, Base, engine
 from app.models import Product as ProductModel
 from app.models import Order as OrderModel
@@ -28,7 +29,7 @@ STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET")
 
 app = FastAPI(
     title="CrossBorder AI Commerce API",
-    version="0.2.0", lifespan=lifespan
+    version="0.3.0", lifespan=lifespan
 )
 
 
@@ -352,3 +353,23 @@ async def stripe_webhook(
                 db.commit()
 
     return {"received": True}
+
+
+@app.get("/assistant/mode")
+def assistant_mode():
+    return {"model": os.getenv("OLLAMA_MODEL", "").strip() or None}
+
+
+@app.post("/assistant")
+def assist(prompt: Prompt):
+    facts = None
+    if prompt.task != "translate":
+        if prompt.product_id is None:
+            raise HTTPException(422, "请先选择商品")
+        with SessionLocal() as db:
+            item = db.get(ProductModel, prompt.product_id)
+            if item is None:
+                raise HTTPException(404, "商品不存在")
+            facts = {"name": item.name, "price": f"USD {item.price:.2f}",
+                     "description": item.description}
+    return generate(prompt, facts)

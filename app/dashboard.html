@@ -4,11 +4,31 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:4vw;background:#f3f6f8;color:#142c40;font:15px/1.6 system-ui,sans-serif}
 header,section,form{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between}a{color:#06786c}article{background:white;border:1px solid #dce5eb;padding:22px;border-radius:15px;flex:1;min-width:190px;margin-bottom:16px}article:first-child{background:#123448;color:white}strong{display:block;font-size:30px}h2{font-size:18px;margin:0 0 16px}form{align-items:end}label{flex:1;min-width:120px}input,select,button{display:block;font:inherit;padding:9px;border:1px solid #cedce2;border-radius:7px;width:100%;margin-top:5px}button{background:#007569;color:white;cursor:pointer;width:auto;padding-inline:20px}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}td,th{padding:12px;border-bottom:1px solid #edf1f3}td:nth-child(2){white-space:normal;overflow-wrap:anywhere}p{color:#07685c}article.list{overflow:auto}small{color:#526577}
+textarea{width:100%;font:inherit;border:1px solid #cedce2;border-radius:8px;resize:vertical;padding:10px;margin-top:6px}
+.studio{border-top:4px solid #007569}.studio header{margin-bottom:12px}.studio h2{margin:0}
+.wide{flex:1 0 100%}.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.secondary{background:#e4f3ef;color:#075c54}button:disabled{opacity:.55;cursor:wait}
+#mode{color:#086257;background:#e4f3ef;padding:5px 12px;border-radius:20px}
+#draft{background:#f6f9fa;min-height:125px}#source{color:#075c54}
 </style>
 <header><b>◈　CrossBorder</b><a href="/docs">API 文档 ↗</a></header>
 <h1>订单工作台</h1>
 <section><article>已收款 · USD<strong id="sales">—</strong></article><article>待付款订单<strong id="pending">—</strong></article><article>在售商品<strong id="count">—</strong></article></section>
-<article><h2>新增商品</h2><form id="product"><label>商品名称<input name="title" required maxlength="255" placeholder="Wireless Earbuds"></label><label>单价（美元）<input name="price" type="number" required min=".01" max="999999" step=".01" placeholder="29.90"></label><button>保存商品</button></form></article>
+<article><h2>新增商品</h2><form id="product"><label>商品名称<input name="title" required maxlength="255" placeholder="Wireless Earbuds"></label><label>单价（美元）<input name="price" type="number" required min=".01" max="999999" step=".01" placeholder="29.90"></label><label class="wide">已核实的商品特点（可选）<input name="features" maxlength="500" placeholder="轻巧便携，含充电盒"></label><button>保存商品</button></form></article>
+<article class="studio">
+<header><h2>跨境运营助手</h2><small id="mode">读取配置中…</small></header>
+<form id="assistant">
+<label>任务<select id="task"><option value="copy">商品文案</option><option value="translate">多语言翻译</option><option value="support">客服回复</option></select></label>
+<label id="selector">关联商品<select id="sku"></select></label>
+<label>输出语言<select id="lang"><option value="en">English</option><option value="zh">简体中文</option><option value="ja">日本語</option><option value="es">Español</option></select></label>
+<label class="wide" id="question" hidden><span id="caption"></span><textarea rows="2" maxlength="1000" id="prompt"></textarea></label>
+<div class="wide tools"><button id="run">生成草稿</button><button type="button" class="secondary" id="sample">试用翻译示例</button>
+<small>仅生成草稿，请核对后再使用。不要输入客户隐私信息。</small></div>
+</form>
+<p role="status" id="source"></p>
+<label>可编辑草稿<textarea id="draft" placeholder="先保存商品，或直接试用翻译示例。" rows="4"></textarea></label>
+<button class="secondary" id="copyText">复制草稿</button>
+</article>
 <article><h2>创建订单</h2><form id="order"><label>选择商品<select name="item" required></select></label><label>数量<input name="qty" type="number" min="1" value="1" required></label><button>提交订单</button></form></article>
 <p role="status" id="msg"></p>
 <article class="list"><h2>最近订单</h2><table><thead><tr><th>编号</th><th>商品</th><th>数量</th><th>金额</th><th>状态</th></tr></thead><tbody id="rows"></tbody></table><small id="empty">还没有订单。先保存一件商品，再提交订单。</small></article>
@@ -22,6 +42,9 @@ async function api(path,data){
 async function load(){
  const [products,orders]=await Promise.all([api('products'),api('orders')]);
  const names=new Map(products.map(p=>[p.id,p.name]));
+ const current=el('sku').value;
+ el('sku').replaceChildren(...products.map(p=>new Option(p.name+' · '+usd(p.price),p.id)));
+ if (names.has(+current)) el('sku').value=current;
  el('count').textContent=products.length;
  el('pending').textContent=orders.filter(o=>o.status==='pending').length;
  el('sales').textContent=usd(orders.reduce((sum,o)=>sum+(o.status==='paid'?o.total_amount:0),0));
@@ -40,7 +63,45 @@ function bind(id,path,body){
   }catch(err){el('msg').textContent=err.message}finally{button.disabled=false}
  }
 }
-bind('product','products',f=>({name:f.title.value.trim(),price:+f.price.value}));
+bind('product','products',f=>({name:f.title.value.trim(),price:+f.price.value,description:f.features.value.trim()}));
 bind('order','orders',f=>({product_id:+f.item.value,quantity:+f.qty.value}));
 load().catch(err=>el('msg').textContent=err.message)
+api('assistant/mode').then(m=>el('mode').textContent=m.model?'本地模型配置 · '+m.model:'离线演示 · 模板和词库').catch(()=>el('mode').textContent='配置读取失败');
+function taskChanged(){
+ const task=el('task').value;
+ el('selector').hidden=task==='translate';
+ el('question').hidden=task==='copy';
+ el('caption').textContent=task==='support'?'客户问题':'待翻译文本';
+ el('prompt').value='';
+ el('prompt').placeholder=task==='support'?'这件商品多少钱？':'无线耳机，含充电盒';
+}
+el('task').onchange=taskChanged;
+el('sample').onclick=()=>{
+ el('task').value='translate';taskChanged();
+ el('prompt').value='无线耳机，轻巧便携，含充电盒';
+ el('assistant').requestSubmit();
+};
+el('assistant').onsubmit=async e=>{
+ e.preventDefault();
+ const task=el('task').value, product_id=task==='translate'?null:+el('sku').value;
+ if(product_id===0){el('source').textContent='请先新增商品';return}
+ const body={task,product_id,text:el('prompt').value,language:el('lang').value};
+ const controls=[...e.target.elements,el('draft'),el('copyText')];
+ controls.forEach(c=>c.disabled=true);el('source').textContent='正在生成…';
+ el('draft').value='';
+ try{
+  const res=await fetch('/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await res.json();
+  if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'请检查输入');
+  el('source').textContent='来源 · '+data.source;
+  el('draft').value=data.result;
+ }catch(err){el('source').textContent=err.message}
+ finally{controls.forEach(c=>c.disabled=false)}
+};
+el('copyText').onclick=async()=>{
+ if(!el('draft').value)return;
+ try{await navigator.clipboard.writeText(el('draft').value);el('copyText').textContent='已复制'}
+ catch{el('draft').select();el('copyText').textContent='请按 Ctrl+C'}
+ setTimeout(()=>el('copyText').textContent='复制草稿',1800)
+};
 </script></html>
